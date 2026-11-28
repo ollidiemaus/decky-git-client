@@ -1,6 +1,7 @@
 name: Release
 
-# Pushing a vX.Y.Z tag publishes a stable GitHub release with one
+# Pushing a vX.Y.Z tag, or publishing a release with a new vX.Y.Z tag from
+# GitHub's web interface, gives a stable GitHub release with one
 # decky-git-client.zip holding a single decky-git-client/ folder, the shape
 # deckyup needs (docs/adr/0002-display-name-and-release-shape-are-frozen.md).
 
@@ -18,14 +19,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Tag must match package.json version
+      # The tag is the version: write it into package.json before building,
+      # so the zip carries it whatever version main has committed.
+      - name: Set package.json version from tag
         run: |
-          tag="${GITHUB_REF_NAME#v}"
-          version="$(node -p "require('./package.json').version")"
-          if [ "$tag" != "$version" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
+          version="${GITHUB_REF_NAME#v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME is not vX.Y.Z"
             exit 1
           fi
+          npm pkg set version="$version"
+          grep -n '"version"' package.json
 
       - uses: pnpm/action-setup@v4
         with:
@@ -57,8 +61,15 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
+        # A release published from GitHub's web interface already exists
+        # (publishing it pushed the tag): attach the zip to it and keep its
+        # title and notes. A pushed tag has no release yet: create one.
         run: |
-          gh release create "$GITHUB_REF_NAME" decky-git-client.zip \
-            --title "$GITHUB_REF_NAME" \
-            --generate-notes \
-            --latest
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" decky-git-client.zip --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" decky-git-client.zip \
+              --title "$GITHUB_REF_NAME" \
+              --generate-notes \
+              --latest
+          fi
