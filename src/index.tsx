@@ -1,0 +1,117 @@
+import { ButtonItem, Field, PanelSection, PanelSectionRow, staticClasses } from "@decky/ui";
+import { definePlugin, FileSelectionType, openFilePicker, toaster } from "@decky/api";
+import { useEffect, useState } from "react";
+import { FaCodeBranch } from "react-icons/fa";
+import { addRepository, listRepositories, Repository } from "./backend";
+import { summary } from "./format";
+import { RepositoryPage } from "./RepositoryPage";
+import { loadStatus, repoState, useRepoStates } from "./store";
+
+const START_FOLDER = "/home/deck";
+
+function RepositoryList({
+  repositories,
+  onOpen,
+  onAdded,
+}: {
+  repositories: Repository[];
+  onOpen: (repo: Repository) => void;
+  onAdded: () => void;
+}) {
+  useRepoStates();
+
+  const add = async () => {
+    let path: string;
+    try {
+      const picked = await openFilePicker(FileSelectionType.FOLDER, START_FOLDER, false, true);
+      path = picked.realpath || picked.path;
+    } catch {
+      return; // picker closed without choosing
+    }
+    const result = await addRepository(path);
+    toaster.toast({ title: "Git Client", body: result.message });
+    if (result.ok) onAdded();
+  };
+
+  return (
+    <PanelSection title="Repositories">
+      {repositories.length === 0 && (
+        <PanelSectionRow>
+          <Field
+            label="No Repositories yet"
+            description="Add a folder that is already a git checkout. Clone it, set up keys and your git name and email in Desktop Mode."
+            focusable
+          />
+        </PanelSectionRow>
+      )}
+      {repositories.map((repo) => {
+        const { busy, lastError, status } = repoState(repo.id);
+        return (
+          <PanelSectionRow key={repo.id}>
+            <ButtonItem
+              layout="below"
+              label={repo.name}
+              description={
+                <>
+                  <div>{busy ? "Working…" : summary(status, repo.exists)}</div>
+                  {lastError && <div style={{ color: "#ff6b6b" }}>{lastError}</div>}
+                </>
+              }
+              onClick={() => onOpen(repo)}
+            >
+              Open
+            </ButtonItem>
+          </PanelSectionRow>
+        );
+      })}
+      <PanelSectionRow>
+        <ButtonItem layout="below" onClick={add}>
+          Add Repository
+        </ButtonItem>
+      </PanelSectionRow>
+    </PanelSection>
+  );
+}
+
+function Content() {
+  const [repositories, setRepositories] = useState<Repository[]>([]);
+  const [openId, setOpenId] = useState<string | null>(null);
+
+  const reload = async () => {
+    const result = await listRepositories();
+    setRepositories(result.repositories);
+    for (const repo of result.repositories) {
+      if (repo.exists && !repoState(repo.id).busy) void loadStatus(repo.id);
+    }
+  };
+
+  useEffect(() => {
+    void reload();
+  }, []);
+
+  const open = repositories.find((r) => r.id === openId);
+  if (open) {
+    return (
+      <RepositoryPage
+        key={open.id}
+        repo={open}
+        onBack={() => setOpenId(null)}
+        onChanged={() => void reload()}
+      />
+    );
+  }
+  return (
+    <RepositoryList
+      repositories={repositories}
+      onOpen={(repo) => setOpenId(repo.id)}
+      onAdded={() => void reload()}
+    />
+  );
+}
+
+export default definePlugin(() => ({
+  name: "Git Client",
+  titleView: <div className={staticClasses.Title}>Git Client</div>,
+  content: <Content />,
+  icon: <FaCodeBranch />,
+}));
