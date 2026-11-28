@@ -1,0 +1,3 @@
+# Plugin name and release shape are fixed for deckyup
+
+Installs are updated by deckyup (nukeador/deckyup), not the Decky plugin store. deckyup finds this repo through the `repository` field in `package.json` and `plugin.json`, and only installs a stable GitHub release with a SemVer tag. That release must have one ZIP holding a single top-level folder, and the ZIP's display name and version must exactly match what is installed. So the display name "Git Client", the folder and asset name `decky-git-client`, and the `vX.Y.Z` tag that must equal `package.json`'s version are all fixed. Renaming any of them strands existing installs on their current version.
