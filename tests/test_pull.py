@@ -108,6 +108,41 @@ def test_a_pull_whose_uncommitted_changes_conflict_is_undone_completely(world):
     )
 
 
+def test_an_undone_pull_keeps_staged_and_unstaged_changes_apart(world):
+    repo_id = world.add_deck()
+    commit_file(world.deck, "README.md", "deck version\n", "Deck edits README")
+    write(world.deck, "a.txt", "staged\n")
+    git(world.deck, "add", "a.txt")
+    write(world.deck, "a.txt", "working tree\n")
+    world.pc_pushes("README.md", "pc version\n", "PC edits README")
+    before_head, before_status = head(world.deck), porcelain(world.deck)
+    assert before_status == "AM a.txt"
+
+    result = world.backend.pull(repo_id)
+
+    assert result["error"] == "conflict"
+    assert_untouched(world, before_head, before_status, {"a.txt": "working tree\n"})
+    assert git(world.deck, "show", ":a.txt") == "staged"
+
+
+def test_a_pull_blocked_by_an_untracked_file_names_it(world):
+    repo_id = world.add_deck()
+    write(world.deck, "Config.wtf", "deck only\n")
+    world.pc_pushes("Config.wtf", "pc\n", "PC adds config")
+    before_head = head(world.deck)
+
+    result = world.backend.pull(repo_id)
+
+    assert result["ok"] is False
+    assert result["error"] == "untracked_in_the_way"
+    assert result["message"] == (
+        "Pull failed: the remote adds files that exist here untracked: Config.wtf. "
+        "Commit all or remove them first"
+    )
+    assert head(world.deck) == before_head
+    assert read(world.deck, "Config.wtf") == "deck only\n"
+
+
 def test_pull_without_upstream_is_refused(world):
     git(world.deck, "switch", "-c", "local-only")
     repo_id = world.add_deck()

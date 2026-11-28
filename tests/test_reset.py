@@ -16,7 +16,7 @@ def test_reset_preview_counts_what_would_be_lost(world):
 
     assert preview["ok"], preview
     assert (preview["files"], preview["commits"]) == (2, 1)
-    assert preview["message"] == "Reset to remote will discard 2 changed files and 1 unpushed commit"
+    assert preview["message"] == "Reset to remote will throw away 2 changed files and 1 unpushed commit"
 
 
 def test_reset_to_remote_matches_the_remote_and_keeps_ignored_files(world):

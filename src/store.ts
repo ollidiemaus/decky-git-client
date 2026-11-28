@@ -58,7 +58,7 @@ export async function loadStatus(id: string) {
  * the result, the error kept on the row until an action succeeds, then the
  * status reloaded. Returns the result, or undefined if it was already busy.
  *
- * A preview (the commit message, what Reset to remote would discard) only
+ * A preview (the commit message, what Reset to remote would throw away) only
  * toasts when it fails and leaves the last error alone when it succeeds.
  */
 export async function runAction<R extends Result>(

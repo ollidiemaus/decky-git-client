@@ -6,6 +6,7 @@ import {
   showModal,
   TextField,
 } from "@decky/ui";
+import { toaster } from "@decky/api";
 import { useEffect, useState } from "react";
 import {
   previewCommitMessage,
@@ -52,12 +53,22 @@ export function RepositoryPage({
     if (preview?.ok) showModal(<ResetModal repo={repo} preview={preview} />);
   };
 
+  // Saving a setting is not a git action: it doesn't clear the row's last error.
   const saveMessage = async () => {
-    const result = await runAction(repo, () => setDefaultCommitMessage(repo.id, message));
-    if (result?.ok) onChanged();
+    const result = await setDefaultCommitMessage(repo.id, message);
+    toaster.toast({ title: `Git Client: ${repo.name}`, body: result.message });
+    if (result.ok) onChanged();
   };
 
   const disabled = busy || !repo.exists;
+  const actions: [string, () => unknown][] = [
+    ["Sync", () => runAction(repo, () => sync(repo.id))],
+    ["Commit all", openCommit],
+    ["Pull", () => runAction(repo, () => pull(repo.id))],
+    ["Push", () => runAction(repo, () => push(repo.id))],
+    ["Refresh", () => runAction(repo, () => refresh(repo.id))],
+    ["Reset to remote", openReset],
+  ];
 
   return (
     <>
@@ -77,36 +88,13 @@ export function RepositoryPage({
             <Field label="Last error" description={lastError} focusable />
           </PanelSectionRow>
         )}
-        <PanelSectionRow>
-          <ButtonItem layout="below" disabled={disabled} onClick={() => runAction(repo, () => sync(repo.id))}>
-            Sync
-          </ButtonItem>
-        </PanelSectionRow>
-        <PanelSectionRow>
-          <ButtonItem layout="below" disabled={disabled} onClick={openCommit}>
-            Commit all
-          </ButtonItem>
-        </PanelSectionRow>
-        <PanelSectionRow>
-          <ButtonItem layout="below" disabled={disabled} onClick={() => runAction(repo, () => pull(repo.id))}>
-            Pull
-          </ButtonItem>
-        </PanelSectionRow>
-        <PanelSectionRow>
-          <ButtonItem layout="below" disabled={disabled} onClick={() => runAction(repo, () => push(repo.id))}>
-            Push
-          </ButtonItem>
-        </PanelSectionRow>
-        <PanelSectionRow>
-          <ButtonItem layout="below" disabled={disabled} onClick={() => runAction(repo, () => refresh(repo.id))}>
-            Refresh
-          </ButtonItem>
-        </PanelSectionRow>
-        <PanelSectionRow>
-          <ButtonItem layout="below" disabled={disabled} onClick={openReset}>
-            Reset to remote
-          </ButtonItem>
-        </PanelSectionRow>
+        {actions.map(([label, run]) => (
+          <PanelSectionRow key={label}>
+            <ButtonItem layout="below" disabled={disabled} onClick={() => void run()}>
+              {label}
+            </ButtonItem>
+          </PanelSectionRow>
+        ))}
       </PanelSection>
 
       <PanelSection title="Changed files">

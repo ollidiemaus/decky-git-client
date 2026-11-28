@@ -78,7 +78,7 @@ class Backend:
             repos = self.store.load()
             kept = [r for r in repos if r["id"] != repo_id]
             if len(kept) == len(repos):
-                return _unknown()
+                return _unknown_repository()
             self.store.save(kept)
         return {"ok": True, "message": "Repository removed"}
 
@@ -93,12 +93,12 @@ class Backend:
                     repo["default_commit_message"] = message
                     self.store.save(repos)
                     return {"ok": True, "message": "Default commit message saved"}
-        return _unknown()
+        return _unknown_repository()
 
     def preview_commit_message(self, repo_id):
         repo = self._find(repo_id)
         if repo is None:
-            return _unknown()
+            return _unknown_repository()
         return {
             "ok": True,
             "message": "",
@@ -117,16 +117,13 @@ class Backend:
     # --- Commit all -------------------------------------------------------
 
     def commit_all(self, repo_id, message=None):
-        repo = self._find(repo_id)
-        if repo is None:
-            return _unknown()
-        template = message if message and message.strip() else repo["default_commit_message"]
-        return self._run_action(repo_id, lambda path: self._commit_all(path, self._fill(template)))
+        def action(repo, status):
+            template = message if message and message.strip() else repo["default_commit_message"]
+            return self._commit_all(repo["path"], status, self._fill(template))
 
-    def _commit_all(self, path, message):
-        status = self._status(path)
-        if status is None:
-            return _fail("git_failed", "Could not read the Repository's status")
+        return self._run_action(repo_id, action)
+
+    def _commit_all(self, path, status, message):
         if not status["files"]:
             return {"ok": True, "message": "Nothing to commit", "committed": False}
         if not self._has_identity(path):
@@ -160,12 +157,9 @@ class Backend:
     # --- Pull -------------------------------------------------------------
 
     def pull(self, repo_id):
-        return self._run_action(repo_id, self._pull)
+        return self._run_action(repo_id, lambda repo, status: self._pull(repo["path"]), needs_upstream=True)
 
     def _pull(self, path):
-        problem = _needs_upstream(self._status(path))
-        if problem:
-            return problem
         old_head = self._rev(path, "HEAD")
         old_upstream = self._rev(path, "@{upstream}")
         # Our own copy of the uncommitted changes (index included), in case git's
@@ -175,32 +169,30 @@ class Backend:
 
         pulled = self.git.run(path, "pull", "--rebase", "--autostash", network=True)
 
-        if self._rebase_in_progress(path):
-            conflicts = self._conflict_count(path)
-            aborted = self.git.run(path, "rebase", "--abort")
-            if not aborted.ok:
-                return _git_failure(aborted, "Undoing the Pull")
+        in_rebase = self._rebase_in_progress(path)
+        conflicts = self._conflict_count(path)
+        if in_rebase or conflicts:
+            # Either the rebase stopped on a conflict, or it went through but the
+            # uncommitted changes didn't fit on top. Both are undone the same way.
+            if in_rebase:
+                aborted = self.git.run(path, "rebase", "--abort")
+                if not aborted.ok:
+                    return _git_failure(aborted, "Undoing the Pull")
+            undone = self._restore(path, old_head, snapshot, stashes_before)
+            if undone:
+                return undone
             if pulled.timed_out:
                 return _git_failure(pulled, "Pull")
             return _conflict(conflicts)
 
-        conflicts = self._conflict_count(path)
-        if conflicts:
-            # The rebase went through but the uncommitted changes didn't fit on
-            # top. Go back to where we were and put the changes back as they were.
-            reset = self.git.run(path, "reset", "--hard", old_head)
-            if not reset.ok:
-                return _git_failure(reset, "Undoing the Pull")
-            if snapshot:
-                restored = self.git.run(path, "stash", "apply", "--index", snapshot)
-                if not restored.ok:
-                    return _git_failure(restored, "Undoing the Pull")
-            for sha in self._stash_entries(path):
-                if sha not in stashes_before:
-                    self._drop_stash(path, sha)
-            return _conflict(conflicts)
-
         if not pulled.ok:
+            in_the_way = _untracked_in_the_way(pulled)
+            if in_the_way:
+                return _fail(
+                    "untracked_in_the_way",
+                    "Pull failed: the remote adds files that exist here untracked: "
+                    f"{', '.join(in_the_way)}. Commit all or remove them first",
+                )
             return _git_failure(pulled, "Pull")
         new_upstream = self._rev(path, "@{upstream}")
         count = self._count(path, f"{old_upstream}..{new_upstream}")
@@ -211,17 +203,14 @@ class Backend:
     # --- Push -------------------------------------------------------------
 
     def push(self, repo_id):
-        return self._run_action(repo_id, self._push)
+        return self._run_action(
+            repo_id, lambda repo, status: self._push(repo["path"], status["branch"]), needs_upstream=True
+        )
 
-    def _push(self, path):
-        status = self._status(path)
-        problem = _needs_upstream(status)
-        if problem:
-            return problem
+    def _push(self, path, branch):
         count = self._count(path, "@{upstream}..HEAD")
         if count == 0:
             return {"ok": True, "message": "Nothing to push", "pushed": 0}
-        branch = status["branch"]
         remote = self.git.run(path, "config", "--get", f"branch.{branch}.remote").stdout.strip()
         merge = self.git.run(path, "config", "--get", f"branch.{branch}.merge").stdout.strip()
         pushed = self.git.run(path, "push", "--porcelain", remote, f"HEAD:{merge}", network=True)
@@ -236,22 +225,32 @@ class Backend:
     # --- Sync -------------------------------------------------------------
 
     def sync(self, repo_id):
-        repo = self._find(repo_id)
-        if repo is None:
-            return _unknown()
-        template = repo["default_commit_message"]
-
-        def action(path):
-            problem = _needs_upstream(self._status(path))
-            if problem:
-                return problem
-            done = []
+        def action(repo, status):
+            path = repo["path"]
+            message = self._fill(repo["default_commit_message"])
+            # (step, label, run, what it did when it did something)
             steps = (
-                ("commit", "Commit all", lambda: self._commit_all(path, self._fill(template))),
-                ("pull", "Pull", lambda: self._pull(path)),
-                ("push", "Push", lambda: self._push(path)),
+                (
+                    "commit",
+                    "Commit all",
+                    lambda: self._commit_all(path, status, message),
+                    lambda r: r.get("committed") and f"committed {_plural(r['files'], 'file')}",
+                ),
+                (
+                    "pull",
+                    "Pull",
+                    lambda: self._pull(path),
+                    lambda r: r["pulled"] and f"pulled {_plural(r['pulled'], 'commit')}",
+                ),
+                (
+                    "push",
+                    "Push",
+                    lambda: self._push(path, status["branch"]),
+                    lambda r: r["pushed"] and f"pushed {_plural(r['pushed'], 'commit')}",
+                ),
             )
-            for step, label, run in steps:
+            done = []
+            for step, label, run, describe in steps:
                 result = run()
                 if not result["ok"]:
                     so_far = f" ({', '.join(done)})" if done else ""
@@ -260,35 +259,27 @@ class Backend:
                         "step": step,
                         "message": f"Sync stopped at {label}{so_far}: {result['message']}",
                     }
-                if result.get("committed"):
-                    done.append(f"committed {_plural(result['files'], 'file')}")
-                elif result.get("pulled"):
-                    done.append(f"pulled {_plural(result['pulled'], 'commit')}")
-                elif result.get("pushed"):
-                    done.append(f"pushed {_plural(result['pushed'], 'commit')}")
+                if describe(result):
+                    done.append(describe(result))
             if not done:
                 return {"ok": True, "message": "Already up to date"}
             summary = ", ".join(done)
             return {"ok": True, "message": summary[0].upper() + summary[1:]}
 
-        return self._run_action(repo_id, action)
+        return self._run_action(repo_id, action, needs_upstream=True)
 
     # --- Reset to remote --------------------------------------------------
     # Both use the remote-tracking branch as the last Refresh or Pull left it,
     # so what the preview shows is exactly what the reset throws away.
 
     def reset_preview(self, repo_id):
-        def action(path):
-            status = self._status(path)
-            problem = _needs_upstream(status)
-            if problem:
-                return problem
+        def action(repo, status):
             files = len(status["files"])
-            commits = self._count(path, "@{upstream}..HEAD")
+            commits = self._count(repo["path"], "@{upstream}..HEAD")
             return {
                 "ok": True,
                 "message": (
-                    f"Reset to remote will discard {_plural(files, 'changed file')}"
+                    f"Reset to remote will throw away {_plural(files, 'changed file')}"
                     f" and {_plural(commits, 'unpushed commit')}"
                 ),
                 "files": files,
@@ -296,14 +287,11 @@ class Backend:
                 "upstream": status["upstream"],
             }
 
-        return self._run_action(repo_id, action)
+        return self._run_action(repo_id, action, needs_upstream=True)
 
     def reset_to_remote(self, repo_id):
-        def action(path):
-            status = self._status(path)
-            problem = _needs_upstream(status)
-            if problem:
-                return problem
+        def action(repo, status):
+            path = repo["path"]
             reset = self.git.run(path, "reset", "--hard", "@{upstream}")
             if not reset.ok:
                 return _git_failure(reset, "Reset to remote")
@@ -313,11 +301,30 @@ class Backend:
                 return _git_failure(cleaned, "Reset to remote")
             return {"ok": True, "message": f"Reset to {status['upstream']}"}
 
-        return self._run_action(repo_id, action)
+        return self._run_action(repo_id, action, needs_upstream=True)
 
     def _count(self, path, revisions):
         result = self.git.run(path, "rev-list", "--count", revisions)
         return int(result.stdout.strip()) if result.ok else 0
+
+    def _restore(self, path, old_head, snapshot, stashes_before):
+        """Put HEAD, index and working tree back exactly as before the Pull.
+
+        git's autostash comes back without the staged/unstaged split, so our own
+        snapshot is applied with --index instead, and git's copy is dropped.
+        Returns a failure result, or None when everything is back.
+        """
+        reset = self.git.run(path, "reset", "--hard", old_head)
+        if not reset.ok:
+            return _git_failure(reset, "Undoing the Pull")
+        if snapshot:
+            restored = self.git.run(path, "stash", "apply", "--index", snapshot)
+            if not restored.ok:
+                return _git_failure(restored, "Undoing the Pull")
+        for sha in self._stash_entries(path):
+            if sha not in stashes_before:
+                self._drop_stash(path, sha)
+        return None
 
     def _rev(self, path, ref):
         return self.git.run(path, "rev-parse", "--verify", "--quiet", ref).stdout.strip()
@@ -345,20 +352,17 @@ class Backend:
     # --- Status -----------------------------------------------------------
 
     def get_status(self, repo_id):
-        return self._run_action(repo_id, self._status_result)
+        return self._run_action(repo_id, lambda repo, status: {"ok": True, "message": "", **status})
 
     def refresh(self, repo_id):
-        def action(path):
-            status = self._status(path)
-            problem = _needs_upstream(status)
-            if problem:
-                return problem
-            fetched = self.git.run(path, "fetch", network=True)
+        def action(repo, status):
+            fetched = self.git.run(repo["path"], "fetch", network=True)
             if not fetched.ok:
                 return _git_failure(fetched, "Refresh")
-            return self._status_result(path, message="Refreshed")
+            fresh = self._status(repo["path"]) or status
+            return {"ok": True, "message": "Refreshed", **fresh}
 
-        return self._run_action(repo_id, action)
+        return self._run_action(repo_id, action, needs_upstream=True)
 
     # --- Plumbing ---------------------------------------------------------
 
@@ -372,22 +376,28 @@ class Backend:
         with self._store_lock:
             return self._repo_locks.setdefault(repo_id, threading.Lock())
 
-    def _run_action(self, repo_id, action):
-        """Look the Repository up and run action(path), one action per Repository at a time."""
+    def _run_action(self, repo_id, action, needs_upstream=False):
+        """Run action(repo, status), one action per Repository at a time.
+
+        The Repository is looked up, its folder checked and its local status
+        read first. With needs_upstream, a detached HEAD or a branch without
+        upstream is refused before the action starts.
+        """
         repo = self._find(repo_id)
         if repo is None:
-            return _unknown()
+            return _unknown_repository()
         path = repo["path"]
         if not os.path.isdir(path):
             return _fail("missing", f"Folder is missing: {path}")
         with self._lock_for(repo_id):
-            return action(path)
-
-    def _status_result(self, path, message=""):
-        status = self._status(path)
-        if status is None:
-            return _fail("git_failed", "Could not read the Repository's status")
-        return {"ok": True, "message": message, **status}
+            status = self._status(path)
+            if status is None:
+                return _fail("git_failed", "Could not read the Repository's status")
+            if needs_upstream:
+                problem = _needs_upstream(status)
+                if problem:
+                    return problem
+            return action(repo, status)
 
     def _status(self, path):
         result = self.git.run(
@@ -422,7 +432,7 @@ class Backend:
                 status["behind"] = int(behind.lstrip("-"))
             elif entry.startswith("1 ") or entry.startswith("u "):
                 fields = entry.split(" ", 10 if entry[0] == "u" else 8)
-                status["files"].append({"path": fields[-1], "status": _letter(fields[1])})
+                status["files"].append({"path": fields[-1], "status": _file_status(fields[1])})
             elif entry.startswith("2 "):
                 fields = entry.split(" ", 9)
                 status["files"].append({"path": fields[-1], "status": "A"})
@@ -435,7 +445,7 @@ class Backend:
         return status
 
 
-def _letter(xy):
+def _file_status(xy):
     if "D" in xy:
         return "D"
     if "A" in xy:
@@ -444,8 +454,6 @@ def _letter(xy):
 
 
 def _needs_upstream(status):
-    if status is None:
-        return _fail("git_failed", "Could not read the Repository's status")
     if status["detached"]:
         return _fail("detached", "No branch is checked out (detached HEAD). Fix it in Desktop Mode")
     if not status["upstream"]:
@@ -456,11 +464,25 @@ def _needs_upstream(status):
     return None
 
 
+def _untracked_in_the_way(result):
+    """The files git lists when untracked files would be overwritten, if that's why it failed."""
+    lines = (result.stderr + result.stdout).splitlines()
+    for i, line in enumerate(lines):
+        if "untracked working tree files would be overwritten" in line:
+            files = []
+            for listed in lines[i + 1:]:
+                if not listed.startswith("\t"):
+                    break
+                files.append(listed.strip())
+            return files
+    return []
+
+
 def _conflict(count):
     return _fail("conflict", f"Pull undone: conflict in {_plural(count, 'file')}", conflicts=count)
 
 
-def _unknown():
+def _unknown_repository():
     return _fail("unknown_repository", "This Repository is no longer in the list")
 
 
