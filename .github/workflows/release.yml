@@ -1,6 +1,7 @@
 name: Release
 
-# Pushing a vX.Y.Z tag publishes a stable GitHub release with one
+# Pushing a vX.Y.Z tag, or publishing a release with a new vX.Y.Z tag from
+# GitHub's web interface, gives a stable GitHub release with one
 # decky-git-client.zip holding a single decky-git-client/ folder, the shape
 # deckyup needs (docs/adr/0002-display-name-and-release-shape-are-frozen.md).
 
@@ -57,8 +58,15 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
+        # A release published from GitHub's web interface already exists
+        # (publishing it pushed the tag): attach the zip to it and keep its
+        # title and notes. A pushed tag has no release yet: create one.
         run: |
-          gh release create "$GITHUB_REF_NAME" decky-git-client.zip \
-            --title "$GITHUB_REF_NAME" \
-            --generate-notes \
-            --latest
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" decky-git-client.zip --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" decky-git-client.zip \
+              --title "$GITHUB_REF_NAME" \
+              --generate-notes \
+              --latest
+          fi

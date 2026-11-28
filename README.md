@@ -51,7 +51,9 @@ To release, set `version` in `package.json`, commit, then push a matching tag:
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
-The release workflow refuses a tag that doesn't match `package.json`.
+Or publish a release from GitHub's web interface with a new matching tag on `main`; the release workflow attaches `decky-git-client.zip` to it about a minute later. Until then the release has no zip, so deckyup can't install it.
+
+The release workflow refuses a tag that doesn't match `package.json`. From the web interface the release then stays without a zip: delete it and its tag and try again.
 
 ## License
 
