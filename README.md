@@ -11,7 +11,7 @@ Add a **Repository** once by picking its folder. The Quick Access menu then show
 - **Pull**: brings in the remote's commits and replays yours on top. Uncommitted changes are set aside and put back. A Pull that would conflict is undone completely and tells you how many files conflicted.
 - **Push**: sends your commits. If the remote has newer commits, it asks you to Pull first.
 - **Refresh**: asks the remote what is new, so the ahead/behind numbers are current. It changes no files.
-- **Reset to remote**: throws away local changes and commits so the Repository matches its remote branch, after showing what would be lost. Use it after a Pull was undone and you want the PC's version. Ignored files are kept. It resets to the remote branch as the last Refresh or Pull saw it, so Refresh first to get the newest.
+- **Reset to remote**: throws away local changes and commits so the Repository matches its remote branch, after showing what would be lost. Use it after a Pull was undone and you want the PC's version. Ignored files are kept. It asks the remote first, so it needs a connection.
 
 Opening the panel only reads local status, so it is fast and works offline.
 

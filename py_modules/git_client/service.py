@@ -269,11 +269,14 @@ class Backend:
         return self._run_action(repo_id, action, needs_upstream=True)
 
     # --- Reset to remote --------------------------------------------------
-    # Both use the remote-tracking branch as the last Refresh or Pull left it,
-    # so what the preview shows is exactly what the reset throws away.
+    # Both ask the remote first, so the preview counts against what the remote
+    # has now and the reset lands there. Offline, both fail and change nothing.
 
     def reset_preview(self, repo_id):
         def action(repo, status):
+            fetched = self.git.run(repo["path"], "fetch", network=True)
+            if not fetched.ok:
+                return _git_failure(fetched, "Reset to remote")
             files = len(status["files"])
             commits = self._count(repo["path"], "@{upstream}..HEAD")
             return {
@@ -292,6 +295,9 @@ class Backend:
     def reset_to_remote(self, repo_id):
         def action(repo, status):
             path = repo["path"]
+            fetched = self.git.run(path, "fetch", network=True)
+            if not fetched.ok:
+                return _git_failure(fetched, "Reset to remote")
             reset = self.git.run(path, "reset", "--hard", "@{upstream}")
             if not reset.ok:
                 return _git_failure(reset, "Reset to remote")
