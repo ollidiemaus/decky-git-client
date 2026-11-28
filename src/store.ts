@@ -53,6 +53,15 @@ export async function loadStatus(id: string) {
   }
 }
 
+/** A callable's result, or a failure result if the call itself threw. */
+export async function settle<R extends Result>(call: () => Promise<R>): Promise<R> {
+  try {
+    return await call();
+  } catch (e) {
+    return { ok: false, error: "internal", message: `Unexpected error: ${e}` } as R;
+  }
+}
+
 /**
  * Run an action on a Repository: one at a time per Repository, a toast with
  * the result, the error kept on the row until an action succeeds, then the
@@ -68,12 +77,7 @@ export async function runAction<R extends Result>(
 ): Promise<R | undefined> {
   if (repoState(repo.id).busy) return undefined;
   update(repo.id, { busy: true });
-  let result: R;
-  try {
-    result = await action();
-  } catch (e) {
-    result = { ok: false, error: "internal", message: `Unexpected error: ${e}` } as R;
-  }
+  const result = await settle(action);
   if (preview && result.ok) {
     update(repo.id, { busy: false });
     return result;

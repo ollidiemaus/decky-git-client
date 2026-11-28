@@ -9,6 +9,10 @@ def subjects(result):
     return [c["subject"] for c in result["commits"]]
 
 
+def states(result):
+    return [(c["subject"], c["state"]) for c in result["commits"]]
+
+
 def test_history_lists_commits_newest_first_with_subject_author_and_time(world):
     commit_file(world.deck, "deck.txt", "1\n", "Deck 1")
     repo_id = world.add_deck()
@@ -24,10 +28,6 @@ def test_history_lists_commits_newest_first_with_subject_author_and_time(world):
     assert newest["hash"] == git(world.deck, "rev-parse", "HEAD")
     assert abs(newest["time"] - time.time()) < 60
     assert [c["author"] for c in result["commits"][1:]] == ["Seed", "Seed"]
-
-
-def states(result):
-    return [(c["subject"], c["state"]) for c in result["commits"]]
 
 
 def test_history_shows_the_newest_50_local_commits_plus_every_incoming_one(world):
@@ -156,3 +156,19 @@ def test_history_does_not_wait_for_a_running_action(world):
 
     assert results["history"]["ok"], results
     assert results["files"]["ok"], results
+
+
+def test_an_upstream_whose_remote_branch_is_gone_shows_plain_commits(world):
+    repo_id = world.add_deck()
+    commit_file(world.deck, "deck.txt", "1\n", "Deck 1")
+    git(world.deck, "update-ref", "-d", "refs/remotes/origin/main")
+
+    result = world.backend.history(repo_id)
+
+    assert result["ok"], result
+    assert result["upstream"] is None
+    assert states(result) == [
+        ("Deck 1", "pushed"),
+        ("Ignore backups", "pushed"),
+        ("Initial commit", "pushed"),
+    ]

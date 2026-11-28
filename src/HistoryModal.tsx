@@ -20,16 +20,13 @@ import {
   Result,
 } from "./backend";
 import { relativeDate, STATUS_NAMES } from "./format";
+import { settle } from "./store";
 
 const MARKERS = { incoming: "not pulled yet", unpushed: "unpushed", pushed: "" } as const;
 
-/** A callable's result, or a failure result if the call itself threw. */
-async function settle<R extends Result>(call: () => Promise<R>): Promise<R> {
-  try {
-    return await call();
-  } catch (e) {
-    return { ok: false, error: "internal", message: `Unexpected error: ${e}` } as R;
-  }
+/** "3 hours ago · Deck" */
+function byline(commit: HistoryCommit) {
+  return `${relativeDate(commit.time)} · ${commit.author}`;
 }
 
 function Problem({ result }: { result: Result }) {
@@ -41,7 +38,7 @@ function CommitRow({ commit, onOpen }: { commit: HistoryCommit; onOpen: () => vo
   return (
     <Field
       label={commit.subject}
-      description={`${relativeDate(commit.time)} · ${commit.author}`}
+      description={byline(commit)}
       padding="compact"
       highlightOnFocus
       focusable
@@ -53,7 +50,7 @@ function CommitRow({ commit, onOpen }: { commit: HistoryCommit; onOpen: () => vo
   );
 }
 
-function CommitList({
+function HistoryList({
   result,
   onOpen,
 }: {
@@ -92,7 +89,7 @@ function FileList({
       <DialogButton onClick={onBack}>← All commits</DialogButton>
       <Field
         label={commit.subject}
-        description={`${relativeDate(commit.time)} · ${commit.author}`}
+        description={byline(commit)}
         padding="compact"
       />
       {!result && <Spinner style={{ width: 32, height: 32 }} />}
@@ -146,7 +143,7 @@ export function HistoryModal({ repo, closeModal }: { repo: Repository; closeModa
         {open ? (
           <FileList commit={open} result={files} onBack={back} />
         ) : (
-          <CommitList result={commits} onOpen={(commit) => void openCommit(commit)} />
+          <HistoryList result={commits} onOpen={(commit) => void openCommit(commit)} />
         )}
       </DialogBody>
     </ModalRoot>

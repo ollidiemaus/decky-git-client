@@ -477,12 +477,10 @@ class Backend:
         read first. With needs_upstream, a detached HEAD or a branch without
         upstream is refused before the action starts.
         """
-        repo = self._find(repo_id)
-        if repo is None:
-            return _unknown_repository()
+        repo, problem = self._readable(repo_id)
+        if problem:
+            return problem
         path = repo["path"]
-        if not os.path.isdir(path):
-            return _fail("missing", f"Folder is missing: {path}")
         with self._lock_for(repo_id):
             status = self._status(path)
             if status is None:
