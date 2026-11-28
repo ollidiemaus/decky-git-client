@@ -12,8 +12,9 @@ Add a **Repository** once by picking its folder. The Quick Access menu then show
 - **Push**: sends your commits. If the remote has newer commits, it asks you to Pull first.
 - **Refresh**: asks the remote what is new, so the ahead/behind numbers are current. It changes no files.
 - **Reset to remote**: throws away local changes and commits so the Repository matches its remote branch, after showing what would be lost. Use it after a Pull was undone and you want the PC's version. Ignored files are kept. It asks the remote first, so it needs a connection.
+- **History**: the newest 50 commits on the branch, each with its subject, how long ago and who made it. Commits a Push would still send are marked "unpushed"; commits a Pull would bring in come first, marked "not pulled yet" (as of the last Refresh, Pull or Sync). Select a commit to see the files it changed. History is only for looking: it can't check out, revert or reset to a commit.
 
-Opening the panel only reads local status, so it is fast and works offline.
+Opening the panel or History only reads local state, so it is fast and works offline.
 
 ## Setup stays in Desktop Mode
 

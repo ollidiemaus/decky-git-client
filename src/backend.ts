@@ -37,6 +37,30 @@ export interface ResetPreview extends Result {
   upstream: string;
 }
 
+/** incoming: on the remote branch, not pulled yet. unpushed: not on the remote branch yet. */
+export type HistoryCommitState = "incoming" | "unpushed" | "pushed";
+
+export interface HistoryCommit {
+  /** Full hash: only an id for commitFiles, never shown. */
+  hash: string;
+  subject: string;
+  author: string;
+  /** Commit time, seconds since the epoch. */
+  time: number;
+  state: HistoryCommitState;
+}
+
+export interface History extends Result {
+  branch: string | null;
+  upstream: string | null;
+  /** Incoming commits first, then the newest 50 on the branch; each newest first. */
+  commits: HistoryCommit[];
+}
+
+export interface CommitFiles extends Result {
+  files: ChangedFile[];
+}
+
 export const listRepositories = callable<[], Result & { repositories: Repository[] }>(
   "list_repositories",
 );
@@ -58,3 +82,5 @@ export const push = callable<[id: string], Result>("push");
 export const sync = callable<[id: string], Result>("sync");
 export const resetPreview = callable<[id: string], ResetPreview>("reset_preview");
 export const resetToRemote = callable<[id: string], Result>("reset_to_remote");
+export const history = callable<[id: string], History>("history");
+export const commitFiles = callable<[id: string, commit: string], CommitFiles>("commit_files");

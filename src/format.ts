@@ -1,7 +1,27 @@
 import { Status } from "./backend";
 
+export const STATUS_NAMES = { M: "modified", A: "added", D: "deleted", "?": "untracked" } as const;
+
 export function plural(count: number, word: string) {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
+const UNITS: [number, string][] = [
+  [365 * 24 * 3600, "year"],
+  [30 * 24 * 3600, "month"],
+  [7 * 24 * 3600, "week"],
+  [24 * 3600, "day"],
+  [3600, "hour"],
+  [60, "minute"],
+];
+
+/** "3 hours ago" for a time in seconds since the epoch. */
+export function relativeDate(time: number, now = Date.now() / 1000): string {
+  const seconds = Math.max(0, now - time);
+  for (const [size, unit] of UNITS) {
+    if (seconds >= size) return `${plural(Math.floor(seconds / size), unit)} ago`;
+  }
+  return "just now";
 }
 
 /** One line: branch, ahead/behind and changed count, or why there are none. */
