@@ -1,0 +1,13 @@
+{
+  "name": "Git Client",
+  "author": "Oliver Maus",
+  "flags": [],
+  "api_version": 1,
+  "repository": "https://github.com/ollidiemaus/decky-git-client",
+  "homepage": "https://github.com/ollidiemaus/decky-git-client",
+  "publish": {
+    "tags": ["git", "sync", "utility"],
+    "description": "Commit all, Pull, Push, Sync and Reset to remote for git checkouts on the Deck, right from Game Mode.",
+    "image": "https://opengraph.githubassets.com/1/ollidiemaus/decky-git-client"
+  }
+}
