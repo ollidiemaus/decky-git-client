@@ -5,3 +5,4 @@ The plugin only runs everyday git actions (Commit all, Pull, Push, Sync, Refresh
 ## Consequences
 
 - A Pull that would conflict is undone, not left half-finished. The only Game Mode way out is Reset to remote, which throws local work away after a confirmation.
+- History is only for looking. Going back to, reverting or checking out an older commit is a Desktop Mode job too.

@@ -28,6 +28,18 @@ _Avoid_: Update, refresh
 Throwing away every local change and commit in a Repository so it matches its remote branch exactly. It is the way out of a Pull that was undone after a conflict.
 _Avoid_: Discard, force pull, hard reset
 
+**History**:
+The commits on a Repository's checked-out branch, newest first. It is only for looking: nothing in it changes the Repository.
+_Avoid_: Log, commit list, timeline
+
+**Unpushed commit**:
+A commit in a Repository that its remote branch doesn't have yet. Push sends it; Reset to remote throws it away.
+_Avoid_: Local commit, ahead commit
+
+**Incoming commit**:
+A commit on a Repository's remote branch that hasn't been pulled yet, as of the last time the Deck asked the remote (Refresh, Pull or Sync).
+_Avoid_: Remote commit, behind commit, new commit
+
 **Refresh**:
 Asking the remote what is new so the Repository's ahead/behind counts are current. It changes no files.
 _Avoid_: Fetch, sync, reload
