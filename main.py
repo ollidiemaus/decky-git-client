@@ -77,6 +77,12 @@ class Plugin:
     async def reset_to_remote(self, repo_id: str):
         return await self._call("reset_to_remote", repo_id)
 
+    async def history(self, repo_id: str):
+        return await self._call("history", repo_id)
+
+    async def commit_files(self, repo_id: str, commit: str):
+        return await self._call("commit_files", repo_id, commit)
+
     async def _main(self):
         self._service()
         decky.logger.info("Git Client loaded")

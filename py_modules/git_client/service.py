@@ -16,7 +16,13 @@ from .store import RepositoryStore
 
 DEFAULT_COMMIT_MESSAGE = "Sync from {host} {date}"
 
+# How many commits reachable from HEAD History lists. Incoming commits come on top.
+HISTORY_LIMIT = 50
+
 _PLACEHOLDER = re.compile(r"\{(date|time|host)\}")
+
+# A commit id as History hands it out: full hex, never an option or a ref name.
+_HASH = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 
 def _plural(count, word):
@@ -370,6 +376,88 @@ class Backend:
 
         return self._run_action(repo_id, action, needs_upstream=True)
 
+    # --- History ----------------------------------------------------------
+    # Only for looking: no action lock, so it never waits behind a running
+    # Pull or Sync, and no network, so Incoming commits are as of the last
+    # Refresh, Pull or Sync.
+
+    def history(self, repo_id):
+        repo, problem = self._readable(repo_id)
+        if problem:
+            return problem
+        path = repo["path"]
+        status = self._status(path)
+        if status is None:
+            return _history_failure()
+        commits = []
+        if self._rev(path, "HEAD"):  # an empty Repository has no commits yet
+            commits = self._log(path, "pushed", f"--max-count={HISTORY_LIMIT}", "HEAD")
+            if commits is None:
+                return _history_failure()
+        if commits and status["upstream"]:
+            unpushed = self.git.run(path, "rev-list", "@{upstream}..HEAD")
+            incoming = self._log(path, "incoming", "HEAD..@{upstream}")
+            if not unpushed.ok or incoming is None:
+                return _history_failure()
+            unpushed = set(unpushed.stdout.split())
+            for commit in commits:
+                if commit["hash"] in unpushed:
+                    commit["state"] = "unpushed"
+            commits = incoming + commits
+        return {
+            "ok": True,
+            "message": "",
+            "branch": status["branch"],
+            "upstream": status["upstream"],
+            "commits": commits,
+        }
+
+    def commit_files(self, repo_id, commit):
+        repo, problem = self._readable(repo_id)
+        if problem:
+            return problem
+        path = repo["path"]
+        sha = _HASH.fullmatch(commit or "") and self._rev(path, f"{commit}^{{commit}}")
+        if not sha:
+            return _fail("unknown_commit", "This commit is not in the Repository")
+        # A merge is compared with its first parent, a root commit with nothing.
+        parent = self._rev(path, f"{sha}^1")
+        trees = (parent, sha) if parent else ("--root", sha)
+        result = self.git.run(
+            path, "diff-tree", "-r", "-z", "--no-commit-id", "--name-status", "--no-renames", *trees
+        )
+        if not result.ok:
+            return _git_failure(result, "Reading the commit's files")
+        fields = result.stdout.split("\0")
+        return {
+            "ok": True,
+            "message": "",
+            "files": [
+                {"path": rel, "status": _file_status(letter)}
+                for letter, rel in zip(*[iter(fields)] * 2)
+            ],
+        }
+
+    def _log(self, path, state, *revisions):
+        """The commits git log lists for revisions, newest first, or None if it fails."""
+        result = self.git.run(path, "log", "-z", "--format=%H%x00%an%x00%ct%x00%s", *revisions)
+        if not result.ok:
+            return None
+        fields = result.stdout.split("\0")
+        return [
+            {"hash": sha, "subject": subject, "author": author, "time": int(when), "state": state}
+            for sha, author, when, subject in zip(*[iter(fields)] * 4)
+        ]
+
+    def _readable(self, repo_id):
+        """The Repository and None, or None and the failure: unknown or missing folder."""
+        repo = self._find(repo_id)
+        if repo is None:
+            return None, _unknown_repository()
+        if not os.path.isdir(repo["path"]):
+            return None, _fail("missing", f"Folder is missing: {repo['path']}")
+        return repo, None
+
     # --- Plumbing ---------------------------------------------------------
 
     def _find(self, repo_id):
@@ -486,6 +574,10 @@ def _untracked_in_the_way(result):
 
 def _conflict(count):
     return _fail("conflict", f"Pull undone: conflict in {_plural(count, 'file')}", conflicts=count)
+
+
+def _history_failure():
+    return _fail("git_failed", "Could not read the Repository's History")
 
 
 def _unknown_repository():

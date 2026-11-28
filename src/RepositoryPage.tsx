@@ -18,11 +18,10 @@ import {
   setDefaultCommitMessage,
   sync,
 } from "./backend";
-import { summary } from "./format";
+import { STATUS_NAMES, summary } from "./format";
+import { HistoryModal } from "./HistoryModal";
 import { CommitModal, RemoveModal, ResetModal } from "./modals";
 import { loadStatus, repoState, runAction, useRepoStates } from "./store";
-
-const STATUS_NAMES = { M: "modified", A: "added", D: "deleted", "?": "untracked" } as const;
 
 export function RepositoryPage({
   repo,
@@ -114,6 +113,19 @@ export function RepositoryPage({
               />
             </PanelSectionRow>
           ))}
+      </PanelSection>
+
+      {/* Only for looking: not an action, so it works while one runs and leaves Last error alone. */}
+      <PanelSection>
+        <PanelSectionRow>
+          <ButtonItem
+            layout="below"
+            disabled={!repo.exists}
+            onClick={() => showModal(<HistoryModal repo={repo} />)}
+          >
+            History
+          </ButtonItem>
+        </PanelSectionRow>
       </PanelSection>
 
       <PanelSection title="Default commit message">
