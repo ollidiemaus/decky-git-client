@@ -45,15 +45,15 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 
 The backend lives in `py_modules/git_client/` (`runner.py` starts git, `store.py` keeps the Repository list, `service.py` has the actions) and `main.py` exposes it to the frontend. Vocabulary follows [GLOSSARY.md](GLOSSARY.md), decisions are in [docs/adr/](docs/adr/).
 
-To release, set `version` in `package.json`, commit, then push a matching tag:
+To release, push a `vX.Y.Z` tag:
 
 ```bash
-git tag v0.1.0 && git push origin v0.1.0
+git tag v0.2.0 && git push origin v0.2.0
 ```
 
-Or publish a release from GitHub's web interface with a new matching tag on `main`; the release workflow attaches `decky-git-client.zip` to it about a minute later. Until then the release has no zip, so deckyup can't install it.
+Or publish a release from GitHub's web interface with a new `vX.Y.Z` tag on `main`; the release workflow attaches `decky-git-client.zip` to it about a minute later. Until then the release has no zip, so deckyup can't install it.
 
-The release workflow refuses a tag that doesn't match `package.json`. From the web interface the release then stays without a zip: delete it and its tag and try again.
+The release workflow writes the tag's version into the zip's `package.json`, so `version` on `main` needn't be bumped. It refuses a tag that isn't `vX.Y.Z`; from the web interface the release then stays without a zip: delete it and its tag and try again.
 
 ## License
 

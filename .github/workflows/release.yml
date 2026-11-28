@@ -19,14 +19,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Tag must match package.json version
+      # The tag is the version: write it into package.json before building,
+      # so the zip carries it whatever version main has committed.
+      - name: Set package.json version from tag
         run: |
-          tag="${GITHUB_REF_NAME#v}"
-          version="$(node -p "require('./package.json').version")"
-          if [ "$tag" != "$version" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
+          version="${GITHUB_REF_NAME#v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME is not vX.Y.Z"
             exit 1
           fi
+          npm pkg set version="$version"
+          grep -n '"version"' package.json
 
       - uses: pnpm/action-setup@v4
         with:
