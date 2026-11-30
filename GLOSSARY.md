@@ -43,3 +43,7 @@ _Avoid_: Remote commit, behind commit, new commit
 **Refresh**:
 Asking the remote what is new so the Repository's ahead/behind counts are current. It changes no files.
 _Avoid_: Fetch, sync, reload
+
+**Linked game**:
+A game on the Deck whose start Pulls a Repository and whose exit Syncs it, using the Default commit message as it is. A Repository can have several Linked games, and a game can be linked to several Repositories.
+_Avoid_: Trigger, hook, watched game, auto-sync
