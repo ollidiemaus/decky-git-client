@@ -83,6 +83,18 @@ class Plugin:
     async def commit_files(self, repo_id: str, commit: str):
         return await self._call("commit_files", repo_id, commit)
 
+    async def set_linked_games(self, repo_id: str, games: list):
+        return await self._call("set_linked_games", repo_id, games)
+
+    async def game_started(self, app_id: int):
+        return await self._call("game_started", app_id)
+
+    async def game_exited(self, app_id: int):
+        return await self._call("game_exited", app_id)
+
+    async def catch_up(self, running_app_ids: list):
+        return await self._call("catch_up", running_app_ids)
+
     async def _main(self):
         self._service()
         decky.logger.info("Git Client loaded")

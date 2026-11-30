@@ -7,12 +7,35 @@ export interface Result {
   error?: string;
 }
 
+/** A game as it is linked: Steam app ID (a shortcut's 32-bit app ID) and its name then. */
+export interface Game {
+  app_id: number;
+  name: string;
+}
+
+export interface LinkedGame extends Game {
+  /** Started and not seen exiting yet: the Repository Syncs when it exits. */
+  running: boolean;
+}
+
 export interface Repository {
   id: string;
   path: string;
   name: string;
   default_commit_message: string;
   exists: boolean;
+  linked_games: LinkedGame[];
+}
+
+/** One Repository's automatic Pull or Sync. */
+export interface LinkedGameResult extends Result {
+  repo_id: string;
+  name: string;
+}
+
+/** What a Linked game's start or exit did: one result per Repository it ran on. */
+export interface LinkedGameResults extends Result {
+  results: LinkedGameResult[];
 }
 
 export type FileStatus = "M" | "A" | "D" | "?";
@@ -84,3 +107,7 @@ export const resetPreview = callable<[id: string], ResetPreview>("reset_preview"
 export const resetToRemote = callable<[id: string], Result>("reset_to_remote");
 export const history = callable<[id: string], History>("history");
 export const commitFiles = callable<[id: string, commit: string], CommitFiles>("commit_files");
+export const setLinkedGames = callable<[id: string, games: Game[]], Result>("set_linked_games");
+export const gameStarted = callable<[appId: number], LinkedGameResults>("game_started");
+export const gameExited = callable<[appId: number], LinkedGameResults>("game_exited");
+export const catchUp = callable<[runningAppIds: number[]], LinkedGameResults>("catch_up");

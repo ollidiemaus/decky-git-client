@@ -2,7 +2,7 @@
 // Repository is busy, its last error, and its last known status.
 import { toaster } from "@decky/api";
 import { useEffect, useState } from "react";
-import { getStatus, Repository, Result, Status } from "./backend";
+import { LinkedGameResults, getStatus, Repository, Result, Status } from "./backend";
 
 interface RepoState {
   busy: boolean;
@@ -41,6 +41,43 @@ export function useRepoStates() {
       listeners.delete(listener);
     };
   }, []);
+}
+
+const listChangedListeners = new Set<() => void>();
+
+/** Call onChange when the Repository list changes outside the panel (a Linked game started or exited). */
+export function onRepositoriesChanged(onChange: () => void): () => void {
+  listChangedListeners.add(onChange);
+  return () => {
+    listChangedListeners.delete(onChange);
+  };
+}
+
+export function repositoriesChanged() {
+  listChangedListeners.forEach((listener) => listener());
+}
+
+/**
+ * What a Linked game's start or exit did, into the panel state: a failure
+ * toasts and becomes the Repository's last error; a success stays quiet,
+ * clears the last error and reloads the status.
+ */
+export async function applyLinkedGameResults(results: LinkedGameResults) {
+  if (!results.ok) {
+    toaster.toast({ title: "Git Client", body: results.message });
+    return;
+  }
+  await Promise.all(
+    results.results.map(async (result) => {
+      if (result.ok) {
+        update(result.repo_id, { lastError: undefined });
+      } else {
+        toaster.toast({ title: `Git Client: ${result.name}`, body: result.message });
+        update(result.repo_id, { lastError: result.message });
+      }
+      await loadStatus(result.repo_id);
+    }),
+  );
 }
 
 /** Load the local status (no remote contact). Not an action: errors don't stick. */

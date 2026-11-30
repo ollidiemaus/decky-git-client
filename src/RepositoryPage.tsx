@@ -9,6 +9,7 @@ import {
 import { toaster } from "@decky/api";
 import { useEffect, useState } from "react";
 import {
+  Game,
   previewCommitMessage,
   pull,
   push,
@@ -16,12 +17,13 @@ import {
   Repository,
   resetPreview,
   setDefaultCommitMessage,
+  setLinkedGames,
   sync,
 } from "./backend";
-import { STATUS_NAMES, summary } from "./format";
+import { runningNote, STATUS_NAMES, summary } from "./format";
 import { HistoryModal } from "./HistoryModal";
-import { CommitModal, RemoveModal, ResetModal } from "./modals";
-import { loadStatus, repoState, runAction, useRepoStates } from "./store";
+import { CommitModal, LinkGameModal, RemoveModal, ResetModal } from "./modals";
+import { loadStatus, repoState, runAction, settle, useRepoStates } from "./store";
 
 export function RepositoryPage({
   repo,
@@ -59,6 +61,18 @@ export function RepositoryPage({
     if (result.ok) onChanged();
   };
 
+  const saveLinkedGames = async (games: Game[]) => {
+    const result = await settle(() =>
+      setLinkedGames(repo.id, games.map(({ app_id, name }) => ({ app_id, name }))),
+    );
+    if (!result.ok) toaster.toast({ title: `Git Client: ${repo.name}`, body: result.message });
+    onChanged();
+  };
+  const link = (game: Game) => void saveLinkedGames([...repo.linked_games, game]);
+  const unlink = (appId: number) =>
+    void saveLinkedGames(repo.linked_games.filter((game) => game.app_id !== appId));
+  const note = runningNote(repo);
+
   const disabled = busy || !repo.exists;
   const actions: [string, () => unknown][] = [
     ["Sync", () => runAction(repo, () => sync(repo.id))],
@@ -82,6 +96,11 @@ export function RepositoryPage({
         <PanelSectionRow>
           <Field label={summary(status, repo.exists)} description={repo.path} focusable />
         </PanelSectionRow>
+        {note && (
+          <PanelSectionRow>
+            <Field label={note} focusable />
+          </PanelSectionRow>
+        )}
         {lastError && (
           <PanelSectionRow>
             <Field label="Last error" description={lastError} focusable />
@@ -124,6 +143,34 @@ export function RepositoryPage({
             onClick={() => showModal(<HistoryModal repo={repo} />)}
           >
             History
+          </ButtonItem>
+        </PanelSectionRow>
+      </PanelSection>
+
+      <PanelSection title="Linked games">
+        <PanelSectionRow>
+          <Field
+            description="A Linked game Pulls this Repository when it starts and Syncs it when it exits."
+            focusable
+          />
+        </PanelSectionRow>
+        {repo.linked_games.map((game) => (
+          <PanelSectionRow key={game.app_id}>
+            <ButtonItem
+              layout="below"
+              label={game.name}
+              onClick={() => unlink(game.app_id)}
+            >
+              Unlink
+            </ButtonItem>
+          </PanelSectionRow>
+        ))}
+        <PanelSectionRow>
+          <ButtonItem
+            layout="below"
+            onClick={() => showModal(<LinkGameModal repo={repo} onPick={link} />)}
+          >
+            Link a game
           </ButtonItem>
         </PanelSectionRow>
       </PanelSection>
