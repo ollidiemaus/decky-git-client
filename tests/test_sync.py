@@ -15,7 +15,7 @@ def test_sync_commits_pulls_and_pushes(world):
 
     assert result["ok"], result
     assert result["message"] == "Committed 1 file, pulled 1 commit, pushed 1 commit"
-    assert log_messages(world.remote, "main")[:2] == ["Sync from steamdeck 2026-03-07", "PC change"]
+    assert log_messages(world.remote, "main")[:2] == ["Sync from steamdeck 2026-03-07 23:30", "PC change"]
     assert git(world.remote, "rev-parse", "main") == head(world.deck)
     assert read(world.deck, "pc.txt") == "from pc\n"
     assert porcelain(world.deck) == ""

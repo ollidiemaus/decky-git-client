@@ -22,7 +22,7 @@ def test_a_new_repository_is_listed_under_its_folder_name_with_the_built_in_mess
 
     assert repo["name"] == "wow-settings"
     assert os.path.realpath(repo["path"]) == os.path.realpath(world.deck)
-    assert repo["default_commit_message"] == "Sync from {host} {date}"
+    assert repo["default_commit_message"] == "Sync from {host} {date} {time}"
     assert repo["exists"] is True
 
 

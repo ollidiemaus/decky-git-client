@@ -26,7 +26,7 @@ def test_the_built_in_default_commit_message_works_without_setup(world):
 
     preview = world.backend.preview_commit_message(repo_id)
 
-    assert preview["commit_message"] == "Sync from steamdeck 2026-03-07"
+    assert preview["commit_message"] == "Sync from steamdeck 2026-03-07 09:05"
 
 
 def test_commit_all_records_new_modified_and_deleted_files_but_not_ignored_ones(world):
@@ -40,7 +40,7 @@ def test_commit_all_records_new_modified_and_deleted_files_but_not_ignored_ones(
     result = world.backend.commit_all(repo_id)
 
     assert result["ok"], result
-    assert log_messages(world.deck)[0] == "Sync from steamdeck 2026-03-07"
+    assert log_messages(world.deck)[0] == "Sync from steamdeck 2026-03-07 09:05"
     committed = git(world.deck, "show", "--name-status", "--format=", "HEAD").splitlines()
     assert sorted(committed) == [
         "A\tWTF/Account/SavedVariables/QoL.lua",
