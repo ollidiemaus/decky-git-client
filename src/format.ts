@@ -1,4 +1,11 @@
-import { Status } from "./backend";
+import { Repository, Status } from "./backend";
+
+/** "WoW is running: Syncs on exit", or null when no Linked game runs. */
+export function runningNote(repo: Repository): string | null {
+  const running = repo.linked_games.filter((game) => game.running).map((game) => game.name);
+  if (running.length === 0) return null;
+  return `${running.join(", ")} ${running.length === 1 ? "is" : "are"} running: Syncs on exit`;
+}
 
 export const STATUS_NAMES = { M: "modified", A: "added", D: "deleted", "?": "untracked" } as const;
 

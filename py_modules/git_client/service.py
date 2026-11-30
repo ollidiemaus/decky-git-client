@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime
 
 from .runner import GitRunner
-from .store import RepositoryStore
+from .store import RepositoryStore, RunningGamesStore
 
 DEFAULT_COMMIT_MESSAGE = "Sync from {host} {date} {time}"
 
@@ -39,24 +39,34 @@ class Backend:
         self._clock = clock or datetime.now
         self._hostname = hostname or socket.gethostname()
         self.store = RepositoryStore(settings_dir)
+        self.running = RunningGamesStore(settings_dir)
         self._store_lock = threading.Lock()
+        self._running_lock = threading.Lock()
         self._repo_locks = {}
 
     # --- Repositories -----------------------------------------------------
 
     @staticmethod
-    def _describe(repo):
+    def _describe(repo, running=frozenset()):
         return {
             "id": repo["id"],
             "path": repo["path"],
-            "name": os.path.basename(repo["path"].rstrip(os.sep)) or repo["path"],
+            "name": _name(repo),
             "default_commit_message": repo["default_commit_message"],
             "exists": os.path.isdir(repo["path"]),
+            "linked_games": [
+                {**game, "running": game["app_id"] in running} for game in _linked(repo)
+            ],
         }
 
     def list_repositories(self):
         repos = self.store.load()
-        return {"ok": True, "message": "", "repositories": [self._describe(r) for r in repos]}
+        running = self.running.load()
+        return {
+            "ok": True,
+            "message": "",
+            "repositories": [self._describe(r, running) for r in repos],
+        }
 
     def add_repository(self, path):
         if not path or not os.path.isdir(path):
@@ -99,6 +109,25 @@ class Backend:
                     repo["default_commit_message"] = message
                     self.store.save(repos)
                     return {"ok": True, "message": "Default commit message saved"}
+        return _unknown_repository()
+
+    def set_linked_games(self, repo_id, games):
+        """Replace the Repository's Linked games: [{app_id, name}], first of each app ID kept."""
+        cleaned = []
+        for game in games or []:
+            app_id, name = game.get("app_id"), game.get("name")
+            if not isinstance(app_id, int) or isinstance(app_id, bool) or app_id <= 0:
+                return _fail("bad_game", f"Not a game: {game!r}")
+            if any(g["app_id"] == app_id for g in cleaned):
+                continue
+            cleaned.append({"app_id": app_id, "name": str(name or app_id)})
+        with self._store_lock:
+            repos = self.store.load()
+            for repo in repos:
+                if repo["id"] == repo_id:
+                    repo["linked_games"] = cleaned
+                    self.store.save(repos)
+                    return {"ok": True, "message": "Linked games saved"}
         return _unknown_repository()
 
     def preview_commit_message(self, repo_id):
@@ -273,6 +302,68 @@ class Backend:
             return {"ok": True, "message": summary[0].upper() + summary[1:]}
 
         return self._run_action(repo_id, action, needs_upstream=True)
+
+    # --- Linked games -----------------------------------------------------
+    # Steam's start and exit drive these (ADR 0003). Each returns one result
+    # per Repository the game is linked to, tagged with its ID and name; the
+    # call itself only fails if nothing could be run at all.
+
+    def game_started(self, app_id):
+        """Mark a Linked game as running, then Pull each Repository it is linked to."""
+        linked = self._repos_linking(app_id)
+        if not linked:
+            return _auto_results([])
+        with self._running_lock:
+            running = self.running.load()
+            running.add(app_id)
+            self.running.save(running)
+        results = []
+        for repo, game in linked:
+            result = self.pull(repo["id"])
+            message = f"{game['name']} started: {result['message']}"
+            if result.get("error") == "conflict":
+                message += f" — {game['name']} is using the Deck's version"
+            results.append(_tagged(repo, {**result, "message": message}))
+        return _auto_results(results)
+
+    def game_exited(self, app_id):
+        """Clear a game's running mark, then Sync each Repository it is linked to
+        that has no other Linked game still running."""
+        return _auto_results(self._exited({app_id}))
+
+    def catch_up(self, running_app_ids):
+        """At load: every game marked running that Steam no longer runs has exited."""
+        still_running = set(running_app_ids or [])
+        missed = self.running.load() - still_running
+        return _auto_results(self._exited(missed))
+
+    def _exited(self, app_ids):
+        if not app_ids:
+            return []
+        with self._running_lock:
+            running = self.running.load()
+            if running & app_ids:
+                running -= app_ids
+                self.running.save(running)
+        results = []
+        for repo in self.store.load():
+            games = _linked(repo)
+            exited = [g for g in games if g["app_id"] in app_ids]
+            if not exited or any(g["app_id"] in running for g in games):
+                continue
+            result = self.sync(repo["id"])
+            names = ", ".join(g["name"] for g in exited)
+            results.append(_tagged(repo, {**result, "message": f"{names} exited: {result['message']}"}))
+        return results
+
+    def _repos_linking(self, app_id):
+        """(repo, game) for each Repository that links the game."""
+        return [
+            (repo, game)
+            for repo in self.store.load()
+            for game in _linked(repo)
+            if game["app_id"] == app_id
+        ]
 
     # --- Reset to remote --------------------------------------------------
     # Both ask the remote first, so the preview counts against what the remote
@@ -535,6 +626,23 @@ class Backend:
             # The upstream is configured but its remote-tracking branch doesn't exist yet.
             status["upstream"] = None
         return status
+
+
+def _name(repo):
+    return os.path.basename(repo["path"].rstrip(os.sep)) or repo["path"]
+
+
+def _linked(repo):
+    """A Repository's Linked games; records from before Linked games have none."""
+    return repo.get("linked_games", [])
+
+
+def _tagged(repo, result):
+    return {"repo_id": repo["id"], "name": _name(repo), **result}
+
+
+def _auto_results(results):
+    return {"ok": True, "message": "", "results": results}
 
 
 def _file_status(xy):

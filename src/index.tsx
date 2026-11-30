@@ -3,9 +3,10 @@ import { definePlugin, FileSelectionType, openFilePicker, toaster } from "@decky
 import { useEffect, useState } from "react";
 import { FaCodeBranch } from "react-icons/fa";
 import { addRepository, listRepositories, Repository } from "./backend";
-import { summary } from "./format";
+import { runningNote, summary } from "./format";
+import { watchLinkedGames } from "./linkedGames";
 import { RepositoryPage } from "./RepositoryPage";
-import { loadStatus, repoState, useRepoStates } from "./store";
+import { loadStatus, onRepositoriesChanged, repoState, useRepoStates } from "./store";
 
 const START_FOLDER = "/home/deck";
 
@@ -54,6 +55,7 @@ function RepositoryList({
               description={
                 <>
                   <div>{busy ? "Working…" : summary(status, repo.exists)}</div>
+                  {runningNote(repo) && <div>{runningNote(repo)}</div>}
                   {lastError && <div style={{ color: "#ff6b6b" }}>{lastError}</div>}
                 </>
               }
@@ -87,6 +89,7 @@ function Content() {
 
   useEffect(() => {
     void reload();
+    return onRepositoriesChanged(() => void reload());
   }, []);
 
   const open = repositories.find((r) => r.id === openId);
@@ -109,9 +112,13 @@ function Content() {
   );
 }
 
-export default definePlugin(() => ({
-  name: "Git Client",
-  titleView: <div className={staticClasses.Title}>Git Client</div>,
-  content: <Content />,
-  icon: <FaCodeBranch />,
-}));
+export default definePlugin(() => {
+  const stopWatching = watchLinkedGames();
+  return {
+    name: "Git Client",
+    titleView: <div className={staticClasses.Title}>Git Client</div>,
+    content: <Content />,
+    icon: <FaCodeBranch />,
+    onDismount: stopWatching,
+  };
+});

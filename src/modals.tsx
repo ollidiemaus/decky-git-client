@@ -1,6 +1,22 @@
-import { ConfirmModal, TextField } from "@decky/ui";
-import { useState } from "react";
-import { commitAll, removeRepository, Repository, ResetPreview, resetToRemote } from "./backend";
+import {
+  ConfirmModal,
+  DialogBody,
+  DialogButton,
+  DialogHeader,
+  Field,
+  ModalRoot,
+  TextField,
+} from "@decky/ui";
+import { useMemo, useState } from "react";
+import {
+  commitAll,
+  Game,
+  removeRepository,
+  Repository,
+  ResetPreview,
+  resetToRemote,
+} from "./backend";
+import { libraryGames } from "./linkedGames";
 import { forget, runAction } from "./store";
 
 interface ModalProps {
@@ -51,6 +67,41 @@ export function ResetModal({
         void runAction(repo, () => resetToRemote(repo.id));
       }}
     />
+  );
+}
+
+/** Link a game: the library, non-Steam shortcuts included, minus what is linked already. */
+export function LinkGameModal({
+  repo,
+  onPick,
+  closeModal,
+}: ModalProps & { repo: Repository; onPick: (game: Game) => void }) {
+  const [filter, setFilter] = useState("");
+  const games = useMemo(() => {
+    const linked = new Set(repo.linked_games.map((game) => game.app_id));
+    return libraryGames().filter((game) => !linked.has(game.app_id));
+  }, [repo]);
+  const shown = games.filter((game) => game.name.toLowerCase().includes(filter.toLowerCase()));
+  return (
+    <ModalRoot closeModal={closeModal} bAllowFullSize>
+      <DialogHeader>Link a game to {repo.name}</DialogHeader>
+      <DialogBody>
+        <TextField label="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        {shown.length === 0 && <Field label="No games found" focusable />}
+        {shown.map((game) => (
+          <DialogButton
+            key={game.app_id}
+            style={{ marginTop: 4 }}
+            onClick={() => {
+              onPick(game);
+              closeModal?.();
+            }}
+          >
+            {game.name}
+          </DialogButton>
+        ))}
+      </DialogBody>
+    </ModalRoot>
   );
 }
 
