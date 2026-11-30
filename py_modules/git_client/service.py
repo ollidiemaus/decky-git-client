@@ -14,7 +14,7 @@ from datetime import datetime
 from .runner import GitRunner
 from .store import RepositoryStore
 
-DEFAULT_COMMIT_MESSAGE = "Sync from {host} {date}"
+DEFAULT_COMMIT_MESSAGE = "Sync from {host} {date} {time}"
 
 # How many commits reachable from HEAD History lists. Incoming commits come on top.
 HISTORY_LIMIT = 50

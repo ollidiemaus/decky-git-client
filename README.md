@@ -7,7 +7,7 @@ A [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) plugin that 
 Add a **Repository** once by picking its folder. The Quick Access menu then shows each Repository's branch, how far it is ahead of or behind its remote, and how many files changed. Each Repository has:
 
 - **Sync**: Commit all (if there are changes), then Pull, then Push. It stops at the first step that fails and says which.
-- **Commit all**: records every new, modified and deleted file in one commit. The message starts as the Repository's **Default commit message** (`Sync from {host} {date}` until you change it), with `{date}`, `{time}` and `{host}` filled in. You can edit it before committing.
+- **Commit all**: records every new, modified and deleted file in one commit. The message starts as the Repository's **Default commit message** (`Sync from {host} {date} {time}` until you change it), with `{date}`, `{time}` and `{host}` filled in. You can edit it before committing.
 - **Pull**: brings in the remote's commits and replays yours on top. Uncommitted changes are set aside and put back. A Pull that would conflict is undone completely and tells you how many files conflicted.
 - **Push**: sends your commits. If the remote has newer commits, it asks you to Pull first.
 - **Refresh**: asks the remote what is new, so the ahead/behind numbers are current. It changes no files.
