@@ -2,7 +2,7 @@
 // Repository is busy, its last error, and its last known status.
 import { toaster } from "@decky/api";
 import { useEffect, useState } from "react";
-import { AutoResults, getStatus, Repository, Result, Status } from "./backend";
+import { LinkedGameResults, getStatus, Repository, Result, Status } from "./backend";
 
 interface RepoState {
   busy: boolean;
@@ -62,13 +62,13 @@ export function repositoriesChanged() {
  * toasts and becomes the Repository's last error; a success stays quiet,
  * clears the last error and reloads the status.
  */
-export async function applyAutoResults(auto: AutoResults) {
-  if (!auto.ok) {
-    toaster.toast({ title: "Git Client", body: auto.message });
+export async function applyLinkedGameResults(results: LinkedGameResults) {
+  if (!results.ok) {
+    toaster.toast({ title: "Git Client", body: results.message });
     return;
   }
   await Promise.all(
-    auto.results.map(async (result) => {
+    results.results.map(async (result) => {
       if (result.ok) {
         update(result.repo_id, { lastError: undefined });
       } else {

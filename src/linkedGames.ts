@@ -3,8 +3,8 @@
 // sees starts and exits with the Quick Access menu closed. It never holds a
 // launch: the Pull runs alongside it.
 import { Router } from "@decky/ui";
-import { AutoResults, catchUp, Game, gameExited, gameStarted } from "./backend";
-import { applyAutoResults, repositoriesChanged, settle } from "./store";
+import { LinkedGameResults, catchUp, Game, gameExited, gameStarted } from "./backend";
+import { applyLinkedGameResults, repositoriesChanged, settle } from "./store";
 
 /** The part of Steam's app overview the picker reads. */
 interface LibraryApp {
@@ -42,10 +42,11 @@ export function appIdFromGameId(gameId: string): number {
   }
 }
 
-async function report(call: () => Promise<AutoResults>) {
-  const result = await settle(call);
-  await applyAutoResults(result);
-  repositoriesChanged();
+// Steam's list of running apps can lag 6–12 s behind a real exit.
+const RUNNING_APPS_LAG_MS = 15_000;
+
+function runningAppIds(): number[] {
+  return (Router.RunningApps ?? []).map((app) => uint32(Number(app.appid))).filter(Boolean);
 }
 
 /** Start listening; returns the function that stops it. */
@@ -54,6 +55,17 @@ export function watchLinkedGames(): () => void {
   // is taken from the launch (game-action start) and remembered by instance.
   let launching = 0;
   const instances = new Map<number, number>();
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+
+  // One call at a time, in the order Steam reported them, so an exit never
+  // reaches the backend before its start.
+  let queue: Promise<void> = Promise.resolve();
+  const report = (call: () => Promise<LinkedGameResults>) => {
+    queue = queue.then(async () => {
+      await applyLinkedGameResults(await settle(call));
+      repositoriesChanged();
+    });
+  };
 
   const action = SteamClient.Apps.RegisterForGameActionStart((_actionId, gameId) => {
     launching = appIdFromGameId(gameId);
@@ -65,22 +77,31 @@ export function watchLinkedGames(): () => void {
       launching = 0;
       if (!appId) return;
       instances.set(n.nInstanceID, appId);
-      void report(() => gameStarted(appId));
-    } else {
-      const appId = uint32(n.unAppID) || instances.get(n.nInstanceID) || 0;
-      instances.delete(n.nInstanceID);
-      if (!appId) return;
-      void report(() => gameExited(appId));
+      report(() => gameStarted(appId));
+      return;
     }
+    const appId = uint32(n.unAppID) || instances.get(n.nInstanceID) || 0;
+    instances.delete(n.nInstanceID);
+    if (appId) {
+      report(() => gameExited(appId));
+      return;
+    }
+    // An exit without its game (it started before the plugin loaded): once
+    // Steam's running list has caught up, every marked game not in it exited.
+    const timer = setTimeout(() => {
+      timers.delete(timer);
+      report(() => catchUp(runningAppIds()));
+    }, RUNNING_APPS_LAG_MS);
+    timers.add(timer);
   });
 
   // Exits missed while the plugin wasn't loaded (Decky restarted, power lost).
-  const running = (Router.RunningApps ?? []).map((app) => uint32(Number(app.appid))).filter(Boolean);
-  void report(() => catchUp(running));
+  report(() => catchUp(runningAppIds()));
 
   return () => {
     action.unregister();
     lifetime.unregister();
+    timers.forEach(clearTimeout);
   };
 }
 

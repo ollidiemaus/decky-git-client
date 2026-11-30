@@ -28,14 +28,14 @@ export interface Repository {
 }
 
 /** One Repository's automatic Pull or Sync. */
-export interface AutoResult extends Result {
+export interface LinkedGameResult extends Result {
   repo_id: string;
   name: string;
 }
 
 /** What a Linked game's start or exit did: one result per Repository it ran on. */
-export interface AutoResults extends Result {
-  results: AutoResult[];
+export interface LinkedGameResults extends Result {
+  results: LinkedGameResult[];
 }
 
 export type FileStatus = "M" | "A" | "D" | "?";
@@ -108,6 +108,6 @@ export const resetToRemote = callable<[id: string], Result>("reset_to_remote");
 export const history = callable<[id: string], History>("history");
 export const commitFiles = callable<[id: string, commit: string], CommitFiles>("commit_files");
 export const setLinkedGames = callable<[id: string, games: Game[]], Result>("set_linked_games");
-export const gameStarted = callable<[appId: number], AutoResults>("game_started");
-export const gameExited = callable<[appId: number], AutoResults>("game_exited");
-export const catchUp = callable<[runningAppIds: number[]], AutoResults>("catch_up");
+export const gameStarted = callable<[appId: number], LinkedGameResults>("game_started");
+export const gameExited = callable<[appId: number], LinkedGameResults>("game_exited");
+export const catchUp = callable<[runningAppIds: number[]], LinkedGameResults>("catch_up");

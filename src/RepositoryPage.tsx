@@ -159,7 +159,6 @@ export function RepositoryPage({
             <ButtonItem
               layout="below"
               label={game.name}
-              description={game.running ? "Running: Syncs on exit" : undefined}
               onClick={() => unlink(game.app_id)}
             >
               Unlink

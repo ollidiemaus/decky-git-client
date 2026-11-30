@@ -47,6 +47,7 @@ function RepositoryList({
       )}
       {repositories.map((repo) => {
         const { busy, lastError, status } = repoState(repo.id);
+        const note = runningNote(repo);
         return (
           <PanelSectionRow key={repo.id}>
             <ButtonItem
@@ -55,7 +56,7 @@ function RepositoryList({
               description={
                 <>
                   <div>{busy ? "Working…" : summary(status, repo.exists)}</div>
-                  {runningNote(repo) && <div>{runningNote(repo)}</div>}
+                  {note && <div>{note}</div>}
                   {lastError && <div style={{ color: "#ff6b6b" }}>{lastError}</div>}
                 </>
               }

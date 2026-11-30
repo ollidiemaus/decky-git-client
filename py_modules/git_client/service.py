@@ -39,7 +39,7 @@ class Backend:
         self._clock = clock or datetime.now
         self._hostname = hostname or socket.gethostname()
         self.store = RepositoryStore(settings_dir)
-        self.running = RunningGamesStore(settings_dir)
+        self.running_games = RunningGamesStore(settings_dir)
         self._store_lock = threading.Lock()
         self._running_lock = threading.Lock()
         self._repo_locks = {}
@@ -61,7 +61,7 @@ class Backend:
 
     def list_repositories(self):
         repos = self.store.load()
-        running = self.running.load()
+        running = self.running_games.load()
         return {
             "ok": True,
             "message": "",
@@ -305,46 +305,48 @@ class Backend:
 
     # --- Linked games -----------------------------------------------------
     # Steam's start and exit drive these (ADR 0003). Each returns one result
-    # per Repository the game is linked to, tagged with its ID and name; the
-    # call itself only fails if nothing could be run at all.
+    # per Repository the game is linked to, tagged with its ID and name, and
+    # its message prefixed with what happened ("WoW started: ...").
 
     def game_started(self, app_id):
         """Mark a Linked game as running, then Pull each Repository it is linked to."""
         linked = self._repos_linking(app_id)
         if not linked:
-            return _auto_results([])
+            return _linked_game_results([])
         with self._running_lock:
-            running = self.running.load()
+            running = self.running_games.load()
             running.add(app_id)
-            self.running.save(running)
+            self.running_games.save(running)
         results = []
         for repo, game in linked:
             result = self.pull(repo["id"])
-            message = f"{game['name']} started: {result['message']}"
+            suffix = ""
             if result.get("error") == "conflict":
-                message += f" — {game['name']} is using the Deck's version"
-            results.append(_tagged(repo, {**result, "message": message}))
-        return _auto_results(results)
+                suffix = f" — {game['name']} is using the Deck's version"
+            results.append(_tagged(repo, result, f"{game['name']} started: ", suffix))
+        return _linked_game_results(results)
 
     def game_exited(self, app_id):
         """Clear a game's running mark, then Sync each Repository it is linked to
         that has no other Linked game still running."""
-        return _auto_results(self._exited({app_id}))
+        return _linked_game_results(self._exited(lambda running: {app_id}))
 
     def catch_up(self, running_app_ids):
-        """At load: every game marked running that Steam no longer runs has exited."""
+        """Every game marked running that Steam no longer runs has exited. Called
+        at load, and when Steam reports an exit without saying which game."""
         still_running = set(running_app_ids or [])
-        missed = self.running.load() - still_running
-        return _auto_results(self._exited(missed))
+        return _linked_game_results(self._exited(lambda running: running - still_running))
 
-    def _exited(self, app_ids):
-        if not app_ids:
-            return []
+    def _exited(self, select):
+        """Clear the marks of the games select(running marks) picks, then Sync."""
         with self._running_lock:
-            running = self.running.load()
+            running = self.running_games.load()
+            app_ids = select(running)
+            if not app_ids:
+                return []
             if running & app_ids:
                 running -= app_ids
-                self.running.save(running)
+                self.running_games.save(running)
         results = []
         for repo in self.store.load():
             games = _linked(repo)
@@ -353,7 +355,7 @@ class Backend:
                 continue
             result = self.sync(repo["id"])
             names = ", ".join(g["name"] for g in exited)
-            results.append(_tagged(repo, {**result, "message": f"{names} exited: {result['message']}"}))
+            results.append(_tagged(repo, result, f"{names} exited: "))
         return results
 
     def _repos_linking(self, app_id):
@@ -637,11 +639,17 @@ def _linked(repo):
     return repo.get("linked_games", [])
 
 
-def _tagged(repo, result):
-    return {"repo_id": repo["id"], "name": _name(repo), **result}
+def _tagged(repo, result, prefix, suffix=""):
+    """A Linked game's result for one Repository, its message saying what happened."""
+    return {
+        "repo_id": repo["id"],
+        "name": _name(repo),
+        **result,
+        "message": f"{prefix}{result['message']}{suffix}",
+    }
 
 
-def _auto_results(results):
+def _linked_game_results(results):
     return {"ok": True, "message": "", "results": results}
 
 
