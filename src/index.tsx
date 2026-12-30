@@ -1,14 +1,26 @@
-import { ButtonItem, Field, PanelSection, PanelSectionRow, staticClasses } from "@decky/ui";
+import {
+  ButtonItem,
+  DialogButton,
+  Field,
+  Focusable,
+  NavEntryPositionPreferences,
+  PanelSection,
+  PanelSectionRow,
+  staticClasses,
+} from "@decky/ui";
 import { definePlugin, FileSelectionType, openFilePicker, toaster } from "@decky/api";
 import { useEffect, useState } from "react";
 import { FaCodeBranch } from "react-icons/fa";
-import { addRepository, listRepositories, Repository } from "./backend";
+import { addRepository, listRepositories, Repository, sync } from "./backend";
 import { runningNote, summary } from "./format";
 import { watchLinkedGames } from "./linkedGames";
 import { RepositoryPage } from "./RepositoryPage";
-import { loadStatus, onRepositoriesChanged, repoState, useRepoStates } from "./store";
+import { loadStatus, onRepositoriesChanged, repoState, runAction, useRepoStates } from "./store";
 
 const START_FOLDER = "/home/deck";
+
+// Two buttons share the panel's width; DialogButton's own minimum width would overflow it.
+const HALF_WIDTH = { flex: 1, minWidth: 0 };
 
 function RepositoryList({
   repositories,
@@ -50,8 +62,9 @@ function RepositoryList({
         const note = runningNote(repo);
         return (
           <PanelSectionRow key={repo.id}>
-            <ButtonItem
-              layout="below"
+            <Field
+              childrenLayout="below"
+              childrenContainerWidth="max"
               label={repo.name}
               description={
                 <>
@@ -60,10 +73,25 @@ function RepositoryList({
                   {lastError && <div style={{ color: "#ff6b6b" }}>{lastError}</div>}
                 </>
               }
-              onClick={() => onOpen(repo)}
             >
-              Open
-            </ButtonItem>
+              {/* Entering a row always lands on Open, so a habitual A never commits and pushes. */}
+              <Focusable
+                flow-children="horizontal"
+                navEntryPreferPosition={NavEntryPositionPreferences.FIRST}
+                style={{ display: "flex", gap: 8 }}
+              >
+                <DialogButton style={HALF_WIDTH} onClick={() => onOpen(repo)}>
+                  Open
+                </DialogButton>
+                <DialogButton
+                  style={HALF_WIDTH}
+                  disabled={busy || !repo.exists}
+                  onClick={() => void runAction(repo, () => sync(repo.id))}
+                >
+                  Sync
+                </DialogButton>
+              </Focusable>
+            </Field>
           </PanelSectionRow>
         );
       })}
