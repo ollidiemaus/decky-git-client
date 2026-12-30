@@ -74,10 +74,10 @@ function RepositoryList({
                 </>
               }
             >
-              {/* Entering a row always lands on Open, so a habitual A never commits and pushes. */}
+              {/* Entering a row lands on Sync, the action used most, so Syncing several in a row is just down and A. */}
               <Focusable
                 flow-children="horizontal"
-                navEntryPreferPosition={NavEntryPositionPreferences.FIRST}
+                navEntryPreferPosition={NavEntryPositionPreferences.LAST}
                 style={{ display: "flex", gap: 8 }}
               >
                 <DialogButton style={HALF_WIDTH} onClick={() => onOpen(repo)}>
